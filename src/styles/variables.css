@@ -1,0 +1,18 @@
+:root {
+  /* Couleurs — à ajuster selon ta DA */
+  --color-bg: #f6efe4;        /* chaux / sable */
+  --color-text: #2b2118;
+  --color-accent: #c4572e;    /* terre cuite */
+  --color-cool: #3f6f78;      /* fraîcheur */
+
+  /* Typographie */
+  --font-title: Georgia, 'Times New Roman', serif;
+  --font-body: system-ui, -apple-system, sans-serif;
+  --fs-title: clamp(2rem, 5vw, 4.5rem);
+  --fs-body: clamp(1rem, 1.3vw, 1.25rem);
+
+  /* Espacements */
+  --space-s: 0.75rem;
+  --space-m: 1.5rem;
+  --space-l: 4rem;
+}
