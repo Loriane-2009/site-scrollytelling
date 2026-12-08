@@ -33,16 +33,25 @@ onMounted(() => {
   gsap.ticker.add(raf)
   gsap.ticker.lagSmoothing(0)
   lenis.stop() // bloqué tant que l'écran de chargement est là
+  allerEnHaut()
 
   // Recalcule les positions une fois images et polices chargées
   window.addEventListener('load', refresh)
 })
 
+// Remet la page tout en haut (le navigateur garde sinon la position après un rechargement)
+function allerEnHaut() {
+  window.scrollTo(0, 0)
+  lenis?.scrollTo(0, { immediate: true, force: true })
+}
+
 // Le visiteur a cliqué sur « Entrer » : on retire l'écran et on libère le scroll
 function entrer() {
   enChargement.value = false
+  allerEnHaut()
   lenis.start()
   ScrollTrigger.refresh()
+  allerEnHaut()
 }
 
 onUnmounted(() => {
