@@ -5,6 +5,8 @@ import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 
 import IntroSuisse from './components/IntroSuisse.vue'
+import ArriveeAeroport from './components/ArriveeAeroport.vue'
+import Thermometre from './components/Thermometre.vue'
 import ChezGrandMere from './components/ChezGrandMere.vue'
 import Salle1Climat from './components/Salle1Climat.vue'
 import Salle2Clim from './components/Salle2Clim.vue'
@@ -34,8 +36,11 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- Le thermomètre suit Inès sur tout le site (il apparaît à l'aéroport) -->
+  <Thermometre />
   <main>
     <IntroSuisse />
+    <ArriveeAeroport />
     <ChezGrandMere />
     <Salle1Climat />
     <Salle2Clim />
