@@ -1,14 +1,22 @@
 :root {
   /* Couleurs — à ajuster selon ta DA */
-  --color-bg: #f6efe4;        /* chaux / sable */
+  --color-bg: #f4efe8;        /* blanc chaud */
   --color-text: #2b2118;
   --color-accent: #c4572e;    /* terre cuite */
   --color-cool: #3f6f78;      /* fraîcheur */
 
+  /* Couleurs de chaleur (taches floues) */
+  --heat-amber: #eea63c;
+  --heat-red: #d9482b;
+  --heat-yellow: #f3d77d;
+  --heat-peach: #ec8c6c;
+
   /* Typographie */
-  --font-title: Georgia, 'Times New Roman', serif;
-  --font-body: system-ui, -apple-system, sans-serif;
+  --font-title: 'Archivo', system-ui, sans-serif;
+  --font-body: 'Archivo', system-ui, sans-serif;
+  --fs-hero: clamp(3rem, 9vw, 9rem);
   --fs-title: clamp(2rem, 5vw, 4.5rem);
+  --fs-lead: clamp(1.4rem, 2.4vw, 2.4rem);
   --fs-body: clamp(1rem, 1.3vw, 1.25rem);
 
   /* Espacements */
