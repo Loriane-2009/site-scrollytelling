@@ -20,7 +20,10 @@ const enChargement = ref(true)
 
 let lenis
 const raf = (time) => lenis.raf(time * 1000)
-const refresh = () => ScrollTrigger.refresh()
+const refresh = () => {
+  ScrollTrigger.refresh()
+  if (enChargement.value) allerEnHaut()
+}
 
 // Le récit commence toujours en haut de la page
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
@@ -41,6 +44,7 @@ onMounted(() => {
 
 // Remet la page tout en haut (le navigateur garde sinon la position après un rechargement)
 function allerEnHaut() {
+  ScrollTrigger.clearScrollMemory('manual') // ScrollTrigger garde aussi une position en mémoire
   window.scrollTo(0, 0)
   lenis?.scrollTo(0, { immediate: true, force: true })
 }
@@ -52,6 +56,7 @@ function entrer() {
   lenis.start()
   ScrollTrigger.refresh()
   allerEnHaut()
+  requestAnimationFrame(allerEnHaut)
 }
 
 onUnmounted(() => {
