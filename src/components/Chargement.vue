@@ -18,6 +18,8 @@ const MEDIAS = [
   '/media/combles-nuit.webp',
   '/media/voyage/hublot.webp',
   '/media/voyage/paysage.webp',
+  '/media/porte/ruelle.webp',
+  '/media/porte/patio.webp',
   ...Array.from({ length: NB_IMAGES_AEROPORT }, (_, i) => `/media/aeroport/${String(i + 1).padStart(3, '0')}.webp`),
 ]
 

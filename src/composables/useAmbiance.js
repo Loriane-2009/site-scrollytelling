@@ -4,12 +4,15 @@ import { reactive } from 'vue'
  * Ambiance sonore du site, entièrement fabriquée dans le navigateur (Web Audio) :
  * aucun fichier audio, donc aucun droit à gérer.
  *
- * Couches (0 = muette, 1 = pleine) que les scènes animent avec GSAP :
- *   ventilo   – la chambre sous les toits
- *   cabine    – le ronronnement de l'avion
- *   hall      – la clim du hall de l'aéroport
- *   chaleur   – dehors : cigales + rumeur lointaine
- * + souffle() : le "whoosh" des portes qui s'ouvrent.
+ * Couches de fond (0 = muette, 1 = pleine) que les scènes animent avec GSAP :
+ *   ventilo – la chambre : ventilateur + voitures qui passent au loin dans la rue
+ *   cabine  – l'avion : grondement grave des moteurs + sifflement des réacteurs
+ *   hall    – l'aéroport : clim + brouhaha des voyageurs
+ *   chaleur – dehors : cigales + vent chaud par rafales
+ *   fontaine – chez la grand-mère : le filet d'eau de la fontaine du patio
+ *
+ * Sons ponctuels (un coup) : evenement('avion') le « ding-dong » de la cabine,
+ * evenement('aeroport') le jingle d'annonce, evenement('portes') le souffle des portes.
  *
  * Exemple dans une scène :
  *   tl.to(niveaux, { cabine: 1, duration: 2, onUpdate: appliquer }, 15)
@@ -18,27 +21,36 @@ import { reactive } from 'vue'
 export const son = reactive({ actif: false })
 
 // Niveaux voulus par les scènes (même quand le son est coupé)
-export const niveaux = { ventilo: 1, cabine: 0, hall: 0, chaleur: 0 }
+export const niveaux = { ventilo: 1, cabine: 0, hall: 0, chaleur: 0, fontaine: 0 }
 
-// Volume maximal de chaque couche
-const VOLUME = { ventilo: 0.35, cabine: 0.3, hall: 0.12, chaleur: 0.22 }
+// Volume maximal de chaque couche — à régler ici
+const VOLUME = { ventilo: 0.32, cabine: 0.38, hall: 0.22, chaleur: 0.26, fontaine: 0.3 }
 
 let ctx = null
 let master = null
 const couches = {} // { nom: GainNode }
+let minuterieVoitures = null
 
 /* ---------- Petits outils ---------- */
 
-// Bruit "brun" (grave et doux) ou "blanc" (aigu), en boucle
-function bruit(type = 'brun', secondes = 3) {
+// Bruit "brun" (grave), "rose" (moyen) ou "blanc" (aigu), en boucle
+function bruit(type = 'brun', secondes = 4) {
   const n = secondes * ctx.sampleRate
   const buffer = ctx.createBuffer(1, n, ctx.sampleRate)
   const d = buffer.getChannelData(0)
+  let b0 = 0
+  let b1 = 0
+  let b2 = 0
   let dernier = 0
   for (let i = 0; i < n; i++) {
     const blanc = Math.random() * 2 - 1
     if (type === 'blanc') d[i] = blanc * 0.5
-    else {
+    else if (type === 'rose') {
+      b0 = 0.997 * b0 + 0.029 * blanc
+      b1 = 0.985 * b1 + 0.032 * blanc
+      b2 = 0.95 * b2 + 0.048 * blanc
+      d[i] = (b0 + b1 + b2 + blanc * 0.05) * 1.6
+    } else {
       dernier = (dernier + 0.02 * blanc) / 1.02
       d[i] = dernier * 3.5
     }
@@ -64,63 +76,169 @@ function gain(valeur) {
   return g
 }
 
-// Fait onduler un gain (ex. battement des pales, chant des cigales)
+// Fait onduler un paramètre (battement, chant, houle…)
 function moduler(param, frequence, profondeur, type = 'sine') {
   const lfo = ctx.createOscillator()
   lfo.type = type
   lfo.frequency.value = frequence
-  const p = gain(profondeur)
-  lfo.connect(p).connect(param)
+  lfo.connect(gain(profondeur)).connect(param)
   lfo.start()
-  return lfo
 }
 
-function ronron(frequence, volume, sortie) {
+function oscillateur(frequence, volume, sortie, type = 'sine') {
   const o = ctx.createOscillator()
+  o.type = type
   o.frequency.value = frequence
   o.connect(gain(volume)).connect(sortie)
   o.start()
+  return o
 }
 
-/* ---------- Les couches ---------- */
+/* ---------- Les couches de fond ---------- */
 
-function creerVentilo(sortie) {
-  // Souffle grave + battement des pales (~9 fois par seconde) + petit moteur
-  const pales = gain(0.85)
-  moduler(pales.gain, 9, 0.15)
-  bruit('brun').connect(filtre('lowpass', 900)).connect(pales).connect(sortie)
-  ronron(100, 0.015, sortie)
+function creerChambre(sortie) {
+  // Ventilateur : souffle + battement des pales + moteur qui ronronne (un peu tonal)
+  const pales = gain(0.8)
+  moduler(pales.gain, 9, 0.2)
+  bruit('rose').connect(filtre('lowpass', 1100)).connect(pales).connect(sortie)
+  const moteur = gain(1)
+  oscillateur(118, 0.035, moteur, 'triangle')
+  oscillateur(236, 0.012, moteur, 'sine')
+  moteur.connect(sortie)
+}
+
+// Une voiture passe au loin dans la rue, de gauche à droite (ou l'inverse)
+function voiturePasse() {
+  if (!ctx || !son.actif || document.hidden || niveaux.ventilo < 0.3) return
+  const t = ctx.currentTime
+  const duree = 4 + Math.random() * 2
+  const src = bruit('brun', 7)
+  const f = filtre('lowpass', 250)
+  f.frequency.setValueAtTime(250, t)
+  f.frequency.linearRampToValueAtTime(900, t + duree / 2)
+  f.frequency.linearRampToValueAtTime(250, t + duree)
+  const g = gain(0)
+  g.gain.setValueAtTime(0, t)
+  g.gain.linearRampToValueAtTime(0.5, t + duree / 2)
+  g.gain.linearRampToValueAtTime(0, t + duree)
+  const p = ctx.createStereoPanner()
+  const sens = Math.random() < 0.5 ? 1 : -1
+  p.pan.setValueAtTime(-0.9 * sens, t)
+  p.pan.linearRampToValueAtTime(0.9 * sens, t + duree)
+  // Passe par la couche "ventilo" : suit donc son volume et le bouton son
+  src.connect(f).connect(g).connect(p).connect(couches.ventilo)
+  src.stop(t + duree + 0.1)
 }
 
 function creerCabine(sortie) {
-  // Ronronnement sourd de l'avion, avec une très lente ondulation
+  // Grondement grave des moteurs, qui ondule très lentement
   const corps = gain(1)
-  moduler(corps.gain, 0.15, 0.12)
-  bruit('brun').connect(filtre('lowpass', 260)).connect(corps).connect(sortie)
-  bruit('brun').connect(filtre('bandpass', 520, 1.2)).connect(gain(0.25)).connect(sortie)
-  ronron(88, 0.02, sortie)
+  moduler(corps.gain, 0.12, 0.15)
+  bruit('brun').connect(filtre('lowpass', 180)).connect(gain(1.4)).connect(corps).connect(sortie)
+  // Sifflement aigu et lointain des réacteurs
+  bruit('blanc').connect(filtre('bandpass', 2600, 6)).connect(gain(0.08)).connect(sortie)
+  oscillateur(62, 0.05, sortie) // vibration sourde de la carlingue
 }
 
 function creerHall(sortie) {
-  // Clim du hall : souffle doux, un peu plus aigu
-  bruit('blanc').connect(filtre('lowpass', 1400)).connect(filtre('highpass', 200)).connect(gain(0.6)).connect(sortie)
-  ronron(60, 0.01, sortie)
+  // Clim du hall
+  bruit('rose').connect(filtre('highpass', 300)).connect(filtre('lowpass', 2000)).connect(gain(0.25)).connect(sortie)
+  // Brouhaha des voyageurs : plusieurs bandes de "voix" qui montent et descendent au hasard
+  const voix = [
+    [420, 1.3],
+    [760, 2.1],
+    [1150, 3.4],
+    [1700, 2.7],
+  ]
+  voix.forEach(([freq, vitesse]) => {
+    const v = gain(0.35)
+    moduler(v.gain, vitesse, 0.3)
+    moduler(v.gain, vitesse * 0.37, 0.2)
+    bruit('rose').connect(filtre('bandpass', freq, 4)).connect(v).connect(sortie)
+  })
 }
 
 function creerChaleur(sortie) {
-  // Rumeur lointaine (route, vent chaud)
-  bruit('brun').connect(filtre('lowpass', 380)).connect(gain(0.7)).connect(sortie)
+  // Vent chaud par rafales
+  const vent = gain(0.5)
+  moduler(vent.gain, 0.09, 0.45)
+  bruit('rose').connect(filtre('bandpass', 500, 0.8)).connect(vent).connect(sortie)
 
   // Cigales : bruit aigu filtré, haché très vite, qui gonfle et retombe
-  const cigale = (freq, hachage, houle) => {
+  const cigale = (freq, hachage, houle, pan) => {
     const g = gain(0.5)
-    moduler(g.gain, hachage, 0.5, 'square') // le "crépitement"
-    const vague = gain(0.6)
-    moduler(vague.gain, houle, 0.4) // les cigales montent et descendent
-    bruit('blanc').connect(filtre('bandpass', freq, 9)).connect(g).connect(vague).connect(sortie)
+    moduler(g.gain, hachage, 0.5, 'square') // le crépitement
+    const vague = gain(0.7)
+    moduler(vague.gain, houle, 0.5) // les cigales montent et retombent
+    const p = ctx.createStereoPanner()
+    p.pan.value = pan
+    bruit('blanc').connect(filtre('bandpass', freq, 10)).connect(g).connect(vague).connect(p).connect(sortie)
   }
-  cigale(4600, 24, 0.23)
-  cigale(5300, 29, 0.17)
+  cigale(4600, 24, 0.23, -0.6)
+  cigale(5300, 29, 0.17, 0.5)
+  cigale(6100, 33, 0.31, 0)
+}
+
+function creerFontaine(sortie) {
+  // Filet d'eau : bruit clair qui "glougloute" (plusieurs ondulations rapides superposées)
+  const eau = gain(0.4)
+  moduler(eau.gain, 7.3, 0.18)
+  moduler(eau.gain, 11.1, 0.12)
+  moduler(eau.gain, 3.7, 0.1)
+  bruit('blanc').connect(filtre('bandpass', 1900, 0.9)).connect(filtre('lowpass', 4500)).connect(eau).connect(sortie)
+  // Le bassin, plus grave et continu
+  bruit('rose').connect(filtre('bandpass', 700, 1.2)).connect(gain(0.25)).connect(sortie)
+}
+
+/* ---------- Sons ponctuels ---------- */
+
+// Une note de carillon (attaque nette, longue résonance)
+function note(freq, debut, volume = 0.18, duree = 1.6) {
+  const t = ctx.currentTime + debut
+  const g = gain(0)
+  g.gain.setValueAtTime(0, t)
+  g.gain.linearRampToValueAtTime(volume, t + 0.01)
+  g.gain.exponentialRampToValueAtTime(0.0008, t + duree)
+  g.connect(master)
+  const fondamentale = ctx.createOscillator()
+  fondamentale.frequency.value = freq
+  fondamentale.connect(g)
+  const harmonique = ctx.createOscillator()
+  harmonique.frequency.value = freq * 2.01
+  harmonique.connect(gain(0.25)).connect(g)
+  for (const o of [fondamentale, harmonique]) {
+    o.start(t)
+    o.stop(t + duree + 0.1)
+  }
+}
+
+const EVENEMENTS = {
+  // « Ding-dong » de la cabine (consigne lumineuse)
+  avion: () => {
+    note(1318.5, 0)
+    note(1046.5, 0.55)
+  },
+  // Jingle d'annonce dans l'aéroport (trois notes montantes)
+  aeroport: () => {
+    note(523.3, 0, 0.14, 1.2)
+    note(659.3, 0.32, 0.14, 1.2)
+    note(784, 0.64, 0.14, 1.8)
+  },
+  // Souffle des portes qui s'ouvrent
+  portes: () => {
+    const t = ctx.currentTime
+    const src = bruit('blanc', 2)
+    const f = filtre('bandpass', 300, 1.5)
+    f.frequency.setValueAtTime(300, t)
+    f.frequency.exponentialRampToValueAtTime(2400, t + 0.6)
+    f.frequency.exponentialRampToValueAtTime(700, t + 1.8)
+    const g = gain(0)
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(0.35, t + 0.4)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.9)
+    src.connect(f).connect(g).connect(master)
+    src.stop(t + 2)
+  },
 }
 
 /* ---------- API ---------- */
@@ -130,12 +248,34 @@ function demarrer() {
   ctx = new (window.AudioContext || window.webkitAudioContext)()
   master = gain(1)
   master.connect(ctx.destination)
-  const fabriques = { ventilo: creerVentilo, cabine: creerCabine, hall: creerHall, chaleur: creerChaleur }
+  const fabriques = {
+    ventilo: creerChambre,
+    cabine: creerCabine,
+    hall: creerHall,
+    chaleur: creerChaleur,
+    fontaine: creerFontaine,
+  }
   for (const [nom, fabrique] of Object.entries(fabriques)) {
     couches[nom] = gain(0)
     couches[nom].connect(master)
     fabrique(couches[nom])
   }
+
+  // Une voiture passe dans la rue toutes les 9 à 16 secondes
+  const prochaine = () => {
+    minuterieVoitures = setTimeout(() => {
+      voiturePasse()
+      prochaine()
+    }, 9000 + Math.random() * 7000)
+  }
+  prochaine()
+
+  // Le son s'arrête quand on quitte la page (autre onglet, fenêtre réduite…)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) ctx.suspend()
+    else if (son.actif) ctx.resume()
+  })
+  window.addEventListener('pagehide', () => ctx.suspend())
 }
 
 /** Met les volumes à jour (à appeler après avoir changé `niveaux`). */
@@ -151,23 +291,13 @@ export function appliquer() {
 export function activerSon(actif = !son.actif) {
   if (actif) demarrer()
   son.actif = actif
-  if (ctx?.state === 'suspended') ctx.resume()
+  if (!ctx) return
+  if (actif) ctx.resume()
   appliquer()
 }
 
-/** Le souffle des portes qui s'ouvrent (un coup). */
-export function souffle() {
-  if (!ctx || !son.actif) return
-  const t = ctx.currentTime
-  const src = bruit('blanc', 2)
-  const f = filtre('bandpass', 300, 1.5)
-  f.frequency.setValueAtTime(300, t)
-  f.frequency.exponentialRampToValueAtTime(2400, t + 0.6)
-  f.frequency.exponentialRampToValueAtTime(700, t + 1.8)
-  const g = gain(0)
-  g.gain.setValueAtTime(0, t)
-  g.gain.linearRampToValueAtTime(0.35, t + 0.4)
-  g.gain.exponentialRampToValueAtTime(0.001, t + 1.9)
-  src.connect(f).connect(g).connect(master)
-  src.stop(t + 2)
+/** Joue un son ponctuel : 'avion', 'aeroport' ou 'portes'. */
+export function evenement(nom) {
+  if (!ctx || !son.actif || document.hidden) return
+  EVENEMENTS[nom]?.()
 }

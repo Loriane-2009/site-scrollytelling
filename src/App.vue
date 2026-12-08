@@ -9,6 +9,7 @@ import BoutonSon from './components/BoutonSon.vue'
 import Thermometre from './components/Thermometre.vue'
 import IntroSuisse from './components/IntroSuisse.vue'
 import ArriveeAeroport from './components/ArriveeAeroport.vue'
+import PorteGrandMere from './components/PorteGrandMere.vue'
 import ChezGrandMere from './components/ChezGrandMere.vue'
 import Salle1Climat from './components/Salle1Climat.vue'
 import Salle2Clim from './components/Salle2Clim.vue'
@@ -59,6 +60,7 @@ onUnmounted(() => {
   <main :class="{ bloque: enChargement }">
     <IntroSuisse />
     <ArriveeAeroport />
+    <PorteGrandMere />
     <ChezGrandMere />
     <Salle1Climat />
     <Salle2Clim />
