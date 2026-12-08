@@ -1,12 +1,30 @@
 <script setup>
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed } from 'vue'
 import gsap from 'gsap'
 import { SplitText } from 'gsap/SplitText'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { useGsap } from '../composables/useGsap'
+import { niveaux, appliquer } from '../composables/useAmbiance'
 
 const section = ref(null)
 const video = ref(null)
+
+/* ---------- Les nuages du vol (position, taille, opacité) ---------- */
+// Nombreux au-dessus des Alpes et de la mer, presque absents au-dessus du Maroc (ciel sec)
+const NUAGES = [
+  { top: '2%', left: '-25%', width: '95%', opacity: 0.95 },
+  { top: '6%', left: '40%', width: '85%', opacity: 0.85 },
+  { top: '11%', left: '-10%', width: '70%', opacity: 0.9 },
+  { top: '15%', left: '50%', width: '90%', opacity: 0.8 },
+  { top: '20%', left: '-30%', width: '100%', opacity: 0.9 },
+  { top: '25%', left: '30%', width: '80%', opacity: 0.85 },
+  { top: '30%', left: '-15%', width: '75%', opacity: 0.75 },
+  { top: '35%', left: '45%', width: '95%', opacity: 0.8 },
+  { top: '41%', left: '-20%', width: '85%', opacity: 0.7 },
+  { top: '47%', left: '35%', width: '70%', opacity: 0.6 },
+  { top: '55%', left: '-10%', width: '60%', opacity: 0.4 },
+  { top: '66%', left: '50%', width: '50%', opacity: 0.25 },
+].map((n) => ({ ...n, '--o': n.opacity }))
 
 /* ---------- Le personnage : à changer ici, une seule fois ---------- */
 const PRENOM = 'Inès' // provisoire
@@ -31,74 +49,6 @@ const reponse = computed(() => {
   return 'Alors tu vis la même chose que moi.'
 })
 
-/* ---------- Le son du ventilo, fabriqué dans le navigateur ---------- */
-// Pas de fichier audio : un bruit filtré + un léger "battement" des pales.
-const sonActif = ref(false)
-let audio = null // { ctx, master }
-const volumeScene = { v: 1 } // baisse quand on quitte la chambre
-
-function creerVentilo() {
-  const ctx = new AudioContext()
-  // Bruit "brun" (grave et doux), en boucle
-  const duree = 2 * ctx.sampleRate
-  const buffer = ctx.createBuffer(1, duree, ctx.sampleRate)
-  const data = buffer.getChannelData(0)
-  let dernier = 0
-  for (let i = 0; i < duree; i++) {
-    const blanc = Math.random() * 2 - 1
-    dernier = (dernier + 0.02 * blanc) / 1.02
-    data[i] = dernier * 3.5
-  }
-  const bruit = ctx.createBufferSource()
-  bruit.buffer = buffer
-  bruit.loop = true
-
-  const filtre = ctx.createBiquadFilter()
-  filtre.type = 'lowpass'
-  filtre.frequency.value = 900
-
-  // Battement des pales : le volume ondule ~9 fois par seconde
-  const pales = ctx.createGain()
-  pales.gain.value = 0.85
-  const lfo = ctx.createOscillator()
-  lfo.frequency.value = 9
-  const profondeur = ctx.createGain()
-  profondeur.gain.value = 0.15
-  lfo.connect(profondeur).connect(pales.gain)
-
-  // Petit ronronnement du moteur
-  const moteur = ctx.createOscillator()
-  moteur.frequency.value = 100
-  const moteurGain = ctx.createGain()
-  moteurGain.gain.value = 0.015
-
-  const master = ctx.createGain()
-  master.gain.value = 0
-
-  bruit.connect(filtre).connect(pales).connect(master)
-  moteur.connect(moteurGain).connect(master)
-  master.connect(ctx.destination)
-  bruit.start()
-  lfo.start()
-  moteur.start()
-  return { ctx, master }
-}
-
-function appliquerVolume() {
-  if (!audio) return
-  const cible = sonActif.value ? 0.35 * volumeScene.v : 0
-  audio.master.gain.setTargetAtTime(cible, audio.ctx.currentTime, 0.3)
-}
-
-function basculerSon() {
-  if (!audio) audio = creerVentilo() // le navigateur exige un clic avant tout son
-  sonActif.value = !sonActif.value
-  if (audio.ctx.state === 'suspended') audio.ctx.resume()
-  appliquerVolume()
-}
-
-onUnmounted(() => audio?.ctx.close())
-
 // Le défilement du paysage dépend de la hauteur de l'image : on recalcule quand elle est chargée
 const paysageCharge = () => ScrollTrigger.refresh()
 
@@ -108,7 +58,7 @@ useGsap(section, (self) => {
     self.add(() => {
       const pensees = gsap.utils.toArray('.pensee').map((el) => SplitText.create(el, { type: 'words' }))
       const presentation = SplitText.create('.l-presentation', { type: 'words' })
-      const voyage = SplitText.create('.l-voyage', { type: 'words' })
+      const voyage = gsap.utils.toArray('.l-voyage').map((el) => SplitText.create(el, { type: 'words' }))
       const mm = gsap.matchMedia()
 
       mm.add('(prefers-reduced-motion: reduce)', () => {
@@ -191,11 +141,9 @@ useGsap(section, (self) => {
           // Le jour se lève : on quitte la chambre, le son s'éteint doucement
           .to('.nuit', { opacity: 0, duration: 2, ease: 'power1.inOut' }, 15)
           .to('.scene, .entete', { color: '#2b2118', duration: 2 }, 15)
-          .to(
-            volumeScene,
-            { v: 0, duration: 2, onUpdate: appliquerVolume },
-            15,
-          )
+          // Le son : le ventilo s'éteint, la cabine de l'avion prend le relais
+          .fromTo(niveaux, { ventilo: 1 }, { ventilo: 0, duration: 2, onUpdate: appliquer, immediateRender: false }, 15)
+          .fromTo(niveaux, { cabine: 0 }, { cabine: 1, duration: 2, onUpdate: appliquer, immediateRender: false }, 15.6)
 
           // Le départ vers le Maroc (story-board, page 3) : dans l'avion, près du hublot
           .fromTo('.vol', { opacity: 0 }, { opacity: 1, duration: 1.6, ease: 'power2.out' }, 15.6)
@@ -213,10 +161,20 @@ useGsap(section, (self) => {
             },
             16.4,
           )
+          // Les nuages passent plus vite que le sol : effet de profondeur
+          .fromTo('.nuages', { yPercent: 0 }, { yPercent: -78, duration: 6, ease: 'none' }, 16.4)
           // …et le petit avion avance sur la ligne Lausanne → Maroc
           .fromTo('.barre-rempli', { scaleX: 0 }, { scaleX: 1, duration: 6, ease: 'power1.inOut' }, 16.4)
           .fromTo('.barre-avion', { left: '0%' }, { left: '100%', duration: 6, ease: 'power1.inOut' }, 16.4)
-          .to(voyage.words, mots(), 18.4)
+
+          // Sa phrase, en trois temps calés sur le paysage (Alpes → mer → Maroc)
+          .to(voyage[0].words, { ...net, duration: 0.8, stagger: 0.05 }, 16.9)
+          .to('.v1', { ...sortie, duration: 0.6 }, 18.3)
+          .to(voyage[1].words, { ...net, duration: 0.8, stagger: 0.05 }, 18.7)
+          .to('.v2', { ...sortie, duration: 0.6 }, 20.1)
+          .to(voyage[2].words, { ...net, duration: 0.8, stagger: 0.05 }, 20.5)
+          // On laisse le temps de lire la dernière phrase avant l'aéroport
+          .to({}, { duration: 1.2 }, 22.4)
 
         // Cette scène est créée après les autres (on attend la police) :
         // on recalcule l'ordre et les positions de tous les ScrollTriggers
@@ -243,6 +201,10 @@ useGsap(section, (self) => {
       <div class="vol-cadre">
         <div class="vol-paysage vol-paysage-principal">
           <img class="paysage-img" src="/media/voyage/paysage.webp" alt="" @load="paysageCharge" />
+          <!-- Nuages entre l'avion et le sol -->
+          <div class="nuages" aria-hidden="true">
+            <span v-for="(n, i) in NUAGES" :key="i" class="nuage" :style="n"></span>
+          </div>
         </div>
         <div class="vol-paysage vol-paysage-gauche">
           <img class="paysage-img" src="/media/voyage/paysage.webp" alt="" />
@@ -275,12 +237,6 @@ useGsap(section, (self) => {
         Maisons d'hier, villes de demain
         <span class="entete-sous-titre">Un récit à faire défiler · Afrique du Nord · 2035</span>
       </p>
-      <button class="son" type="button" :aria-pressed="sonActif" @click="basculerSon">
-        <span class="son-barres" :class="{ actif: sonActif }" aria-hidden="true">
-          <i></i><i></i><i></i>
-        </span>
-        {{ sonActif ? 'Son activé' : 'Activer le son' }}
-      </button>
     </header>
 
     <div class="scene">
@@ -317,10 +273,9 @@ useGsap(section, (self) => {
       <div class="lignes">
         <p class="ligne l-presentation">Moi, c'est {{ PRENOM }}. J'habite sous les toits, dans un vieux bâtiment.</p>
         <p class="ligne l-reponse" aria-live="polite">{{ reponse }}</p>
-        <p class="ligne l-voyage">
-          C'est les vacances d'été. Je pars au Maroc chez ma grand&#8209;mère. Franchement, j'ai pas envie&nbsp;:
-          je vais mourir de chaud.
-        </p>
+        <p class="ligne l-voyage v1">C'est les vacances d'été.</p>
+        <p class="ligne l-voyage v2">Je pars au Maroc chez ma grand&#8209;mère.</p>
+        <p class="ligne l-voyage v3">Franchement, j'ai pas envie. Je vais mourir de chaud.</p>
       </div>
     </div>
 
@@ -424,6 +379,20 @@ useGsap(section, (self) => {
 .vol-paysage-principal {
   left: 33%;
   width: 34%;
+}
+.nuages {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 420%; /* plus haut que la vitre : il défile plus vite que le paysage */
+  pointer-events: none;
+}
+.nuage {
+  position: absolute;
+  aspect-ratio: 2.2 / 1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #fff 0%, rgba(255, 255, 255, 0.92) 30%, rgba(255, 255, 255, 0.5) 50%, transparent 72%);
+  filter: blur(4px);
+  opacity: var(--o);
 }
 .vol-paysage-gauche {
   left: -2%;
@@ -535,61 +504,6 @@ useGsap(section, (self) => {
   letter-spacing: 0.12em;
   opacity: 0.7;
 }
-.son {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.55rem 1rem;
-  border: 1.5px solid currentColor;
-  border-radius: 99px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s;
-}
-.son:hover {
-  background: var(--clair);
-  color: #1a1310;
-}
-.son:focus-visible {
-  outline: 3px solid currentColor;
-  outline-offset: 4px;
-}
-.son-barres {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 12px;
-}
-.son-barres i {
-  width: 2px;
-  height: 4px;
-  background: currentColor;
-  transition: height 0.2s;
-}
-.son-barres.actif i {
-  animation: barre 0.9s ease-in-out infinite alternate;
-}
-.son-barres.actif i:nth-child(2) {
-  animation-delay: -0.3s;
-}
-.son-barres.actif i:nth-child(3) {
-  animation-delay: -0.6s;
-}
-@keyframes barre {
-  from {
-    height: 3px;
-  }
-  to {
-    height: 12px;
-  }
-}
-
 /* ---------- Scène ---------- */
 .scene {
   position: relative;

@@ -9,6 +9,7 @@ import gsap from 'gsap'
 import { SplitText } from 'gsap/SplitText'
 import { useGsap } from '../composables/useGsap'
 import { thermometre } from '../composables/useThermometre'
+import { niveaux, appliquer, souffle } from '../composables/useAmbiance'
 
 const NB_IMAGES = 83 // public/media/aeroport/001.webp → 083.webp
 const chemin = (i) => `/media/aeroport/${String(i + 1).padStart(3, '0')}.webp`
@@ -132,6 +133,12 @@ useGsap(section, (self) => {
             },
             2.8,
           )
+
+          // Le son : la cabine s'éteint, on entend la clim du hall…
+          .fromTo(niveaux, { cabine: 1, hall: 0 }, { cabine: 0, hall: 1, duration: 1, onUpdate: appliquer, immediateRender: false }, 0)
+          // …puis les portes soufflent en s'ouvrant, et la chaleur du dehors entre (cigales, rumeur)
+          .call(() => tl.scrollTrigger?.direction === 1 && souffle(), null, 1.9)
+          .fromTo(niveaux, { hall: 1, chaleur: 0 }, { hall: 0.3, chaleur: 1, duration: 2.5, onUpdate: appliquer, immediateRender: false }, 2)
 
           // Sa phrase, mot par mot
           .to(
