@@ -24,7 +24,7 @@ export const son = reactive({ actif: false })
 export const niveaux = { ventilo: 1, cabine: 0, hall: 0, chaleur: 0, fontaine: 0 }
 
 // Volume maximal de chaque couche — à régler ici
-const VOLUME = { ventilo: 0.32, cabine: 0.38, hall: 0.22, chaleur: 0.26, fontaine: 0.3 }
+const VOLUME = { ventilo: 0.32, cabine: 0.38, hall: 0.22, chaleur: 0.26, fontaine: 0.5 }
 
 let ctx = null
 let master = null
@@ -180,14 +180,31 @@ function creerChaleur(sortie) {
 }
 
 function creerFontaine(sortie) {
-  // Filet d'eau : bruit clair qui "glougloute" (plusieurs ondulations rapides superposées)
-  const eau = gain(0.4)
-  moduler(eau.gain, 7.3, 0.18)
-  moduler(eau.gain, 11.1, 0.12)
-  moduler(eau.gain, 3.7, 0.1)
-  bruit('blanc').connect(filtre('bandpass', 1900, 0.9)).connect(filtre('lowpass', 4500)).connect(eau).connect(sortie)
-  // Le bassin, plus grave et continu
-  bruit('rose').connect(filtre('bandpass', 700, 1.2)).connect(gain(0.25)).connect(sortie)
+  // Fond très doux : l'eau qui coule dans le bassin (pas d'ondulation régulière,
+  // sinon on croirait entendre un ventilateur)
+  bruit('rose').connect(filtre('highpass', 900)).connect(filtre('lowpass', 5000)).connect(gain(0.12)).connect(sortie)
+}
+
+// Le filet d'eau : une pluie de petites bulles (une note qui monte très vite, très courte),
+// jouées au hasard plusieurs dizaines de fois par seconde
+let minuterieBulles = null
+function bulle() {
+  if (!ctx || !son.actif || document.hidden || niveaux.fontaine < 0.05) return
+  const t = ctx.currentTime
+  const depart = 450 + Math.random() * 1100
+  const duree = 0.03 + Math.random() * 0.05
+  const o = ctx.createOscillator()
+  o.frequency.setValueAtTime(depart, t)
+  o.frequency.exponentialRampToValueAtTime(depart * (1.6 + Math.random()), t + duree)
+  const g = gain(0)
+  g.gain.setValueAtTime(0, t)
+  g.gain.linearRampToValueAtTime(0.04 + Math.random() * 0.1, t + 0.004)
+  g.gain.exponentialRampToValueAtTime(0.0005, t + duree)
+  const p = ctx.createStereoPanner()
+  p.pan.value = Math.random() * 0.6 - 0.3
+  o.connect(g).connect(p).connect(couches.fontaine)
+  o.start(t)
+  o.stop(t + duree + 0.02)
 }
 
 /* ---------- Sons ponctuels ---------- */
@@ -269,6 +286,15 @@ function demarrer() {
     }, 9000 + Math.random() * 7000)
   }
   prochaine()
+
+  // Les bulles de la fontaine, toutes les 20 à 90 millisecondes
+  const bulleSuivante = () => {
+    minuterieBulles = setTimeout(() => {
+      bulle()
+      bulleSuivante()
+    }, 20 + Math.random() * 70)
+  }
+  bulleSuivante()
 
   // Le son s'arrête quand on quitte la page (autre onglet, fenêtre réduite…)
   document.addEventListener('visibilitychange', () => {
