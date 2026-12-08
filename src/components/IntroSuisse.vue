@@ -4,7 +4,7 @@ import gsap from 'gsap'
 import { SplitText } from 'gsap/SplitText'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { useGsap } from '../composables/useGsap'
-import { niveaux, appliquer } from '../composables/useAmbiance'
+import { niveaux, appliquer, evenement } from '../composables/useAmbiance'
 
 const section = ref(null)
 const video = ref(null)
@@ -144,6 +144,8 @@ useGsap(section, (self) => {
           // Le son : le ventilo s'éteint, la cabine de l'avion prend le relais
           .fromTo(niveaux, { ventilo: 1 }, { ventilo: 0, duration: 2, onUpdate: appliquer, immediateRender: false }, 15)
           .fromTo(niveaux, { cabine: 0 }, { cabine: 1, duration: 2, onUpdate: appliquer, immediateRender: false }, 15.6)
+          // « Ding-dong » de la cabine en arrivant dans l'avion
+          .call(() => tl.scrollTrigger?.direction === 1 && evenement('avion'), null, 16.2)
 
           // Le départ vers le Maroc (story-board, page 3) : dans l'avion, près du hublot
           .fromTo('.vol', { opacity: 0 }, { opacity: 1, duration: 1.6, ease: 'power2.out' }, 15.6)
